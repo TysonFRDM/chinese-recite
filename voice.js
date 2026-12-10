@@ -10,7 +10,9 @@ window.ReciteVoice = (() => {
   // (it says 广州 as "yǎn zhōu").
   const ELEVEN_MODEL = 'eleven_v3';
   const DEFAULT_VOICE = window.DEFAULT_ELEVEN_VOICE || '21m00Tcm4TlvDq8ikWAM';
-  const SLOW_RATE = 0.75;
+  const MIN_RATE = 0.5;
+  const MAX_RATE = 1.25;
+  const clampRate = (rate) => Math.min(MAX_RATE, Math.max(MIN_RATE, Number(rate) || 1));
 
   let player = null;
   let frame = 0;
@@ -116,7 +118,7 @@ window.ReciteVoice = (() => {
     return -1;
   };
 
-  const playRecording = (recording, { from, to, slow, onChar, onEnd }, token) => {
+  const playRecording = (recording, { from, to, rate, onChar, onEnd }, token) => {
     const times = recording.times;
     const hasRange = times && Number.isInteger(from) && Number.isInteger(to);
     const firstTimed = hasRange ? times.slice(from, to).find(Boolean) : null;
@@ -126,7 +128,7 @@ window.ReciteVoice = (() => {
 
     const audio = new Audio(recording.url);
     player = audio;
-    audio.playbackRate = slow ? SLOW_RATE : 1;
+    audio.playbackRate = rate;
     audio.preservesPitch = true;
 
     let finished = false;
@@ -184,7 +186,7 @@ window.ReciteVoice = (() => {
 
   // The browser's own voice. Chrome cuts long speeches short, so the passage
   // is spoken one sentence at a time.
-  const playBuiltIn = (text, { from, to, slow, onChar, onEnd }, token) => {
+  const playBuiltIn = (text, { from, to, rate, onChar, onEnd }, token) => {
     const synth = window.speechSynthesis;
     if (!synth) {
       onEnd();
@@ -206,7 +208,7 @@ window.ReciteVoice = (() => {
       const utterance = new SpeechSynthesisUtterance(voiceText);
       utterance.lang = 'zh-CN';
       if (chineseVoice) utterance.voice = chineseVoice;
-      utterance.rate = slow ? 0.6 : 0.85;
+      utterance.rate = 0.85 * rate;
       utterance.onboundary = (event) => {
         if (token !== playToken) return;
         const position = map[Array.from(voiceText.slice(0, event.charIndex)).length];
@@ -233,7 +235,7 @@ window.ReciteVoice = (() => {
   const play = async ({ text, settings, from, to, onChar, onEnd, onStatus }) => {
     stop();
     const token = playToken;
-    const options = { from, to, slow: settings.slowVoice, onChar, onEnd };
+    const options = { from, to, rate: clampRate(settings.voiceSpeed), onChar, onEnd };
     const recording = await recordingFor(text, settings, onStatus);
     if (token !== playToken) return;
     if (recording) playRecording(recording, options, token);
@@ -242,5 +244,11 @@ window.ReciteVoice = (() => {
 
   const hasRecording = (text) => Boolean((window.BUNDLED_AUDIO || {})[core.textKey(text)]);
 
-  return { play, stop, hasRecording };
+  // Change the speed of a recording that is already playing. (The built-in
+  // voice picks the new speed up the next time it starts.)
+  const setRate = (rate) => {
+    if (player) player.playbackRate = clampRate(rate);
+  };
+
+  return { play, stop, hasRecording, setRate, MIN_RATE, MAX_RATE };
 })();

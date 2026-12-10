@@ -25,6 +25,31 @@
 
   const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
+  const speedLabel = (speed) => `${Number(speed).toFixed(2).replace(/0$/, '')}×`;
+
+  const speedSliderHTML = (speed) => `
+    <label class="slider-row">
+      <span class="slider-name">Voice speed</span>
+      <span class="slider-end">Slow</span>
+      <input type="range" data-speed min="${voice.MIN_RATE}" max="${voice.MAX_RATE}" step="0.05" value="${speed}" aria-label="Voice speed">
+      <span class="slider-end">Fast</span>
+      <output class="slider-value">${speedLabel(speed)}</output>
+    </label>`;
+
+  // Moving the slider changes the speed straight away, even mid-sentence.
+  const wireSpeedSlider = (root) => {
+    const onInput = (event) => {
+      if (!event.target.matches('[data-speed]')) return;
+      const speed = Number(event.target.value);
+      store.updateSettings({ voiceSpeed: speed });
+      voice.setRate(speed);
+      const output = event.target.closest('.slider-row').querySelector('.slider-value');
+      if (output) output.textContent = speedLabel(speed);
+    };
+    root.addEventListener('input', onInput);
+    return () => root.removeEventListener('input', onInput);
+  };
+
   let leaveScreen = null;
 
   // ----------------------------------------------------------------- home
@@ -234,18 +259,70 @@
         </div>`;
     };
 
+    // The highest level worth sliding to: the one where every character is hidden.
+    const topLevel = Math.ceil(spoken.size / settings.perLevel);
+
+    const roundInfoText = (hiddenCount) =>
+      hiddenCount === 0
+        ? 'All the characters are showing.'
+        : hiddenCount >= spoken.size
+          ? 'From memory — every character is hidden.'
+          : `${hiddenCount} of ${spoken.size} characters are hidden.`;
+
+    const streakHTML = (progress) => {
+      const streak = Math.min(progress.streak, settings.goal);
+      return `
+        <div class="dots">${dotsHTML(streak, settings.goal)}</div>
+        <div class="streak-label">${progress.passedOff ? '<span class="badge">Passed off</span> ' : ''}${streak} of ${settings.goal} in a row</div>`;
+    };
+
+    const hideLabel = (level) => {
+      const count = Math.min(spoken.size, level * settings.perLevel);
+      return count === 0 ? 'None' : count >= spoken.size ? 'All' : String(count);
+    };
+
+    // Lets him jump ahead (or back) instead of waiting for characters to
+    // disappear ten at a time. Only usable between tries.
+    const hideSliderHTML = (progress) => {
+      const level = Math.min(progress.level, topLevel);
+      const usable = phase === 'ready' || phase === 'playing';
+      return `
+        <label class="slider-row">
+          <span class="slider-name">Characters hidden</span>
+          <span class="slider-end">None</span>
+          <input type="range" data-hide min="0" max="${topLevel}" step="1" value="${level}" ${usable ? '' : 'disabled'} aria-label="Characters hidden">
+          <span class="slider-end">All</span>
+          <output class="slider-value">${hideLabel(level)}</output>
+        </label>
+        <p class="fine slider-note">Slide to All to try it from memory right away. Bringing characters back restarts the streak.</p>`;
+    };
+
+    const collectSpans = () => {
+      spans = [];
+      app.querySelectorAll('#passage [data-i]').forEach((span) => {
+        spans[Number(span.dataset.i)] = span;
+      });
+      nowIndex = -1;
+    };
+
+    // Redraw only the passage, the streak and the hidden count, leaving the
+    // sliders alone so one can be dragged without being replaced mid-drag.
+    const refreshPassage = () => {
+      const progress = store.progressFor(passage);
+      const hidden = core.hiddenSet(progress.order, progress.level, settings.perLevel);
+      const keepHighlight = nowIndex;
+      document.getElementById('passage').innerHTML = passageHTML(hidden, null);
+      document.querySelector('.round-info').textContent = roundInfoText(hidden.size);
+      document.querySelector('.streak').innerHTML = streakHTML(progress);
+      collectSpans();
+      highlight(keepHighlight);
+    };
+
     const render = () => {
       const progress = store.progressFor(passage);
-      const total = spoken.size;
       const hidden = core.hiddenSet(progress.order, progress.level, settings.perLevel);
       const marks = phase === 'result' && lastResult ? lastResult.grade.marks : null;
-      const streak = Math.min(progress.streak, settings.goal);
-      const roundInfo =
-        hidden.size === 0
-          ? 'All the characters are showing.'
-          : hidden.size >= total
-            ? 'From memory — every character is hidden.'
-            : `${hidden.size} of ${total} characters are hidden.`;
+      const roundInfo = roundInfoText(hidden.size);
 
       app.innerHTML = `
         <header class="bar">
@@ -253,10 +330,7 @@
           <div class="bar-title" lang="zh-Hans">${esc(set.title)} · ${esc(passage.title)}</div>
         </header>
         <main class="practice">
-          <div class="streak">
-            <div class="dots">${dotsHTML(streak, settings.goal)}</div>
-            <div class="streak-label">${progress.passedOff ? '<span class="badge">Passed off</span> ' : ''}${streak} of ${settings.goal} in a row</div>
-          </div>
+          <div class="streak">${streakHTML(progress)}</div>
           <div class="passage${settings.showPinyin ? ' with-pinyin' : ''}" id="passage" lang="zh-Hans">${passageHTML(phase === 'result' ? new Set() : hidden, marks)}</div>
           <p class="round-info">${phase === 'result' ? 'Tap a sentence to hear it again.' : roundInfo}</p>
           ${notice ? `<p class="notice">${esc(notice)}</p>` : ''}
@@ -268,18 +342,25 @@
                  <div class="controls">${controlsHTML()}</div>`
           }
           <div class="toggles">
-            <label><input type="checkbox" data-toggle="slowVoice" ${settings.slowVoice ? 'checked' : ''}> Slow voice</label>
             <label><input type="checkbox" data-toggle="showPinyin" ${settings.showPinyin ? 'checked' : ''}> Show pinyin</label>
             ${ear.supported ? `<button class="link" data-do="${typing ? 'useMic' : 'useTyping'}">${typing ? 'Use the microphone' : 'Type instead of speaking'}</button>` : ''}
             <button class="link" data-do="restart">Start this passage over</button>
           </div>
+          ${hideSliderHTML(progress)}
+          ${speedSliderHTML(settings.voiceSpeed)}
         </main>`;
 
-      spans = [];
-      app.querySelectorAll('#passage [data-i]').forEach((span) => {
-        spans[Number(span.dataset.i)] = span;
-      });
-      nowIndex = -1;
+      collectSpans();
+    };
+
+    const onHideInput = (event) => {
+      if (!event.target.matches('[data-hide]')) return;
+      const level = Number(event.target.value);
+      const progress = store.progressFor(passage);
+      const madeEasier = level < Math.min(progress.level, topLevel);
+      store.setProgress(passage, { ...progress, level, streak: madeEasier ? 0 : progress.streak });
+      event.target.closest('.slider-row').querySelector('.slider-value').textContent = hideLabel(level);
+      refreshPassage();
     };
 
     const setStatus = (text) => {
@@ -470,9 +551,13 @@
 
     app.addEventListener('click', onClick);
     app.addEventListener('change', onChange);
+    const unwireSpeed = wireSpeedSlider(app);
+    app.addEventListener('input', onHideInput);
     leaveScreen = () => {
+      app.removeEventListener('input', onHideInput);
       app.removeEventListener('click', onClick);
       app.removeEventListener('change', onChange);
+      unwireSpeed();
       if (listener) listener.cancel();
       voice.stop();
     };
@@ -639,7 +724,7 @@
             ['zh-TW', 'Mandarin (Taiwan)'],
             ['yue-Hant-HK', 'Cantonese'],
           ])}</label>
-        <label class="check"><input type="checkbox" data-setting="slowVoice" ${settings.slowVoice ? 'checked' : ''}> Slow voice</label>
+        ${speedSliderHTML(settings.voiceSpeed)}
         <label class="check"><input type="checkbox" data-setting="showPinyin" ${settings.showPinyin ? 'checked' : ''}> Show pinyin above the characters</label>
 
         <h2>Voice for passages you add</h2>
@@ -655,6 +740,7 @@
         <button class="link danger" id="eraseProgress">Erase all progress on this device</button>
       </main>`;
 
+    leaveScreen = wireSpeedSlider(app);
     app.querySelectorAll('[data-setting]').forEach((control) => {
       control.addEventListener('change', () => {
         const name = control.dataset.setting;

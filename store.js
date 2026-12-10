@@ -11,7 +11,7 @@ window.ReciteStore = (() => {
     allowedSlips: 0, // mistakes still counted as perfect
     mustListen: true, // hear the passage before each try
     showPinyin: false,
-    slowVoice: false,
+    voiceSpeed: 1, // 0.5 (slow) to 1.25 (fast)
     dialect: 'zh-CN',
     elevenKey: '',
     elevenVoice: '',
@@ -28,6 +28,10 @@ window.ReciteStore = (() => {
   };
 
   const saved = readSaved();
+  // Earlier versions had an on/off "slow voice" switch instead of a speed.
+  if (saved.settings && saved.settings.slowVoice && saved.settings.voiceSpeed === undefined) {
+    saved.settings.voiceSpeed = 0.75;
+  }
   const state = {
     settings: { ...DEFAULT_SETTINGS, ...(saved.settings || {}) },
     sets: Array.isArray(saved.sets) ? saved.sets : [],

@@ -170,6 +170,22 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .toggles label { display: inline-flex; gap: 8px; align-items: center; min-height: 40px; cursor: pointer; }
 input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--red); }
 
+.slider-row {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  margin-top: 14px; padding: 14px 16px;
+  background: var(--card); border: 1.5px solid var(--line); border-radius: var(--radius);
+  font-weight: 600;
+}
+.slider-row input[type="range"] {
+  flex: 1 1 180px; min-width: 140px; height: 32px; margin: 0; padding: 0;
+  border: 0; background: transparent; accent-color: var(--red); cursor: pointer;
+}
+.slider-row input[type="range"]:disabled { cursor: not-allowed; opacity: 0.5; }
+.slider-name { min-width: 9.5em; }
+.slider-end { font-weight: 400; font-size: 14px; color: var(--soft-ink); }
+.slider-value { min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
+.slider-note { margin: 6px 4px 0; }
+
 /* ---- forms ---- */
 .form h2 { margin: 26px 0 12px; }
 .form h2:first-child { margin-top: 0; }
