@@ -2,7 +2,8 @@
 // Records the starter passages with ElevenLabs and writes them into audio/.
 //
 //   node tools/make-audio.js voices            list the voices on the account
-//   node tools/make-audio.js make [voiceId]    record every starter passage
+//   node tools/make-audio.js make <voiceId>             record every starter passage
+//   node tools/make-audio.js make <voiceId> <passageId> record just one again
 //
 // The API key is read from the ELEVENLABS_API_KEY environment variable, or
 // from a file named .env next to this project (never committed or published).
@@ -13,8 +14,9 @@ const core = require('../core.js');
 
 const ROOT = path.join(__dirname, '..');
 const API = 'https://api.elevenlabs.io';
-const MODEL = process.env.ELEVENLABS_MODEL || 'eleven_multilingual_v2';
-const SPEED = Number(process.env.ELEVENLABS_SPEED || 0.9);
+// eleven_v3 on purpose: eleven_multilingual_v2 misreads some words (广州 comes out as "yǎn zhōu").
+const MODEL = process.env.ELEVENLABS_MODEL || 'eleven_v3';
+const SPEED = Number(process.env.ELEVENLABS_SPEED || 0.8);
 
 const readKey = () => {
   if (process.env.ELEVENLABS_API_KEY) return process.env.ELEVENLABS_API_KEY.trim();
@@ -64,11 +66,19 @@ const record = async (text, voiceId) => {
   };
 };
 
-const makeAll = async (voiceId) => {
-  if (!voiceId) throw new Error('Give a voice id: node tools/make-audio.js make <voiceId>');
-  const manifest = {};
+const loadManifest = () => {
+  const window = {};
+  new Function('window', fs.readFileSync(path.join(ROOT, 'audio/manifest.js'), 'utf8'))(window);
+  return window.BUNDLED_AUDIO || {};
+};
+
+// With onlyPassageId, just that passage is recorded again and the rest are kept.
+const makeAll = async (voiceId, onlyPassageId) => {
+  if (!voiceId) throw new Error('Give a voice id: node tools/make-audio.js make <voiceId> [passageId]');
+  const manifest = onlyPassageId ? loadManifest() : {};
   for (const set of loadStarterSets()) {
     for (const passage of set.passages) {
+      if (onlyPassageId && passage.id !== onlyPassageId) continue;
       process.stdout.write(`Recording ${set.id} / ${passage.title} … `);
       const { audio, times } = await record(passage.text, voiceId);
       const file = `audio/${passage.id}.mp3`;
@@ -85,10 +95,10 @@ const makeAll = async (voiceId) => {
   console.log('Wrote audio/manifest.js');
 };
 
-const [command, argument] = process.argv.slice(2);
-const run = { voices: listVoices, make: () => makeAll(argument) }[command];
+const [command, argument, passageId] = process.argv.slice(2);
+const run = { voices: listVoices, make: () => makeAll(argument, passageId) }[command];
 if (!run) {
-  console.log('Usage: node tools/make-audio.js voices | make <voiceId>');
+  console.log('Usage: node tools/make-audio.js voices | make <voiceId> [passageId]');
   process.exit(1);
 }
 run().catch((error) => {

@@ -6,7 +6,9 @@ window.ReciteVoice = (() => {
   'use strict';
   const core = window.ReciteCore;
   const ELEVEN_URL = 'https://api.elevenlabs.io/v1/text-to-speech';
-  const ELEVEN_MODEL = 'eleven_multilingual_v2';
+  // eleven_v3 is used on purpose: eleven_multilingual_v2 misreads some words
+  // (it says 广州 as "yǎn zhōu").
+  const ELEVEN_MODEL = 'eleven_v3';
   const DEFAULT_VOICE = window.DEFAULT_ELEVEN_VOICE || '21m00Tcm4TlvDq8ikWAM';
   const SLOW_RATE = 0.75;
 
@@ -60,7 +62,7 @@ window.ReciteVoice = (() => {
     const response = await fetch(`${ELEVEN_URL}/${encodeURIComponent(voiceId)}/with-timestamps?output_format=mp3_44100_128`, {
       method: 'POST',
       headers: { 'xi-api-key': apiKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: voiceText, model_id: ELEVEN_MODEL }),
+      body: JSON.stringify({ text: voiceText, model_id: ELEVEN_MODEL, voice_settings: { speed: 0.8 } }),
     });
     if (!response.ok) throw new Error(`ElevenLabs answered ${response.status}`);
     const data = await response.json();
