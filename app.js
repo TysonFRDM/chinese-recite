@@ -96,8 +96,11 @@
         </nav>
       </header>
       <main class="home">
-        <p class="lede">Pick a passage. Listen, say it back, and the characters disappear as you learn it.
-          Say it perfectly ${settings.goal} times in a row to pass it off.</p>
+        <p class="lede">${
+          settings.checkMode === 'story'
+            ? `Pick a passage. Listen, then tell the story back in Chinese — your own words are fine. Each try gets a score out of 10 for the names, places and facts you included, and characters disappear as you improve. Score ${settings.passMark} or higher ${settings.goal} times in a row to pass it off.`
+            : `Pick a passage. Listen, say it back, and the characters disappear as you learn it. Say it perfectly ${settings.goal} times in a row to pass it off.`
+        }</p>
         ${sets.length ? sets.map(setHTML).join('') : '<p class="empty">No passages yet. Add some with “New passages”.</p>'}
       </main>`;
 
@@ -169,9 +172,11 @@
 
     const statusText = () => {
       if (phase === 'playing') return 'Listen and follow along with your eyes.';
-      if (phase === 'listening') return 'I’m listening. Say the whole passage, then press Done.';
+      const story = settings.checkMode === 'story';
+      if (phase === 'listening') return story ? 'I’m listening. Tell the story in Chinese, then press Done.' : 'I’m listening. Say the whole passage, then press Done.';
       if (phase === 'checking') return 'Checking…';
       if (phase === 'ready' && settings.mustListen && !heardThisRound) return 'First, listen to the whole passage.';
+      if (phase === 'ready' && story) return typing ? 'Your turn! Type the story in Chinese — your own words are fine.' : 'Your turn! Press the microphone and tell the story — your own words are fine.';
       if (phase === 'ready') return typing ? 'Your turn! Type the whole passage from memory.' : 'Your turn! Press the microphone and say the whole passage.';
       return '';
     };
@@ -208,6 +213,13 @@
       const { grade, heard, after, justPassedOff, overridden, manual } = lastResult;
       const total = spoken.size;
       const hiddenNext = Math.min(total, after.level * settings.perLevel);
+      const pointsHTML =
+        grade.story && grade.points.length
+          ? `<ul class="points" aria-label="Story points">${grade.points
+              .map((point) => `<li class="${point.hit ? 'hit' : 'miss'}" lang="zh-Hans"><span aria-hidden="true">${point.hit ? '✓' : '✗'}</span> ${esc(point.label)}<span class="sr"> ${point.hit ? 'said' : 'missed'}</span></li>`)
+              .join('')}</ul>`
+          : '';
+      const heardHTML = heard ? `<p class="fine heard-line">What I heard: <span lang="zh-Hans">${esc(heard)}</span></p>` : '';
       if (grade.passed) {
         const nextLine =
           hiddenNext >= total
@@ -217,7 +229,9 @@
           ? `You did it! ${settings.goal} in a row!`
           : overridden
             ? 'Counted as correct'
-            : 'Perfect!';
+            : !grade.story || grade.score === 10
+              ? grade.story ? 'Perfect — 10 out of 10!' : 'Perfect!'
+              : `Great retelling — ${grade.score} out of 10!`;
         const detail = justPassedOff
           ? 'You are ready to pass this off to your teacher.'
           : `${plural(after.streak, 'time')} in a row. ${after.passedOff ? '' : `${Math.max(0, settings.goal - after.streak)} to go.`}`;
@@ -225,6 +239,8 @@
           <div class="result good">
             <h2>${headline}</h2>
             <p>${detail}</p>
+            ${pointsHTML}
+            ${grade.story ? heardHTML : ''}
             <p class="fine">${nextLine}</p>
             <button class="big go" data-do="nextRound"><span>${justPassedOff ? 'Keep practicing' : 'Next round'}</span></button>
           </div>`;
@@ -244,10 +260,16 @@
       }[settings.onMiss];
       return `
         <div class="result miss">
-          <h2>${grade.percent >= 90 ? 'So close!' : 'Not yet — keep going!'}</h2>
-          <p>${manual ? 'Marked as not yet.' : `${plural(grade.slips, 'thing')} to fix. You got ${grade.percent}% right.`} ${backLine}</p>
-          ${manual ? '' : `<ul class="fixes">${missed}${fixes}${extras}</ul>`}
-          ${heard ? `<p class="fine heard-line">What I heard: <span lang="zh-Hans">${esc(heard)}</span></p>` : ''}
+          <h2>${grade.story ? `${grade.score} out of 10 — not yet` : grade.percent >= 90 ? 'So close!' : 'Not yet — keep going!'}</h2>
+          <p>${
+            manual
+              ? 'Marked as not yet.'
+              : grade.story
+                ? `You need ${settings.passMark} or higher for a try to count. Add the story points marked ✗.`
+                : `${plural(grade.slips, 'thing')} to fix. You got ${grade.percent}% right.`
+          } ${backLine}</p>
+          ${manual ? '' : grade.story ? pointsHTML : `<ul class="fixes">${missed}${fixes}${extras}</ul>`}
+          ${heardHTML}
           <button class="big go" data-do="nextRound"><span>Try again</span></button>
           ${
             manual
@@ -332,7 +354,13 @@
         <main class="practice">
           <div class="streak">${streakHTML(progress)}</div>
           <div class="passage${settings.showPinyin ? ' with-pinyin' : ''}" id="passage" lang="zh-Hans">${passageHTML(phase === 'result' ? new Set() : hidden, marks)}</div>
-          <p class="round-info">${phase === 'result' ? 'Tap a sentence to hear it again.' : roundInfo}</p>
+          <p class="round-info">${
+            phase !== 'result'
+              ? roundInfo
+              : marks && settings.checkMode === 'story'
+                ? 'Green words are story points you said; red ones were missed. Tap a sentence to hear it again.'
+                : 'Tap a sentence to hear it again.'
+          }</p>
           ${notice ? `<p class="notice">${esc(notice)}</p>` : ''}
           ${
             phase === 'result'
@@ -401,9 +429,26 @@
 
     const judge = (heard, manualPass) => {
       const manual = typeof manualPass === 'boolean';
+      const gradeStory = () => {
+        const retold = core.scoreRetelling(passage, heard);
+        return {
+          story: true,
+          passed: retold.score >= settings.passMark,
+          score: retold.score,
+          points: retold.points,
+          marks: retold.marks,
+          slips: 0,
+          substitutions: [],
+          extras: [],
+          missing: 0,
+          percent: retold.score * 10,
+        };
+      };
       const grade = manual
         ? { passed: manualPass, marks: null, slips: manualPass ? 0 : 1, substitutions: [], extras: [], missing: 0, percent: manualPass ? 100 : 0 }
-        : core.grade(passage.text, heard, settings.allowedSlips);
+        : settings.checkMode === 'story'
+          ? gradeStory()
+          : core.grade(passage.text, heard, settings.allowedSlips);
       const before = store.progressFor(passage);
       const after = core.nextProgress(before, grade.passed, settings);
       store.setProgress(passage, after);
@@ -510,7 +555,7 @@
           ...lastResult,
           after,
           overridden: true,
-          grade: { ...lastResult.grade, passed: true, marks: null },
+          grade: { ...lastResult.grade, passed: true, marks: lastResult.grade.story ? lastResult.grade.marks : null },
           justPassedOff: after.passedOff && !lastResult.before.passedOff,
         };
         render();
@@ -592,6 +637,13 @@
         </div>
         <textarea class="entry-text" lang="zh-Hans" rows="5" aria-label="Passage text"
           placeholder="Paste or type the Chinese here. Leave a blank line between paragraphs to make each one its own passage.">${esc(entry.text)}</textarea>
+        <details class="entry-points">
+          <summary>Story points to listen for (optional)</summary>
+          <p class="fine">One per line: a name, place or fact he should mention. Put / between words that mean the same
+            (<span lang="zh-Hans">女孩/女生</span>) and + when two things must both be said (<span lang="zh-Hans">妈妈+裁缝</span>).
+            Leave this empty and the important words are picked out automatically.</p>
+          <textarea class="entry-points-text" lang="zh-Hans" rows="5" aria-label="Story points">${esc((entry.points || []).join('\n'))}</textarea>
+        </details>
       </div>`;
 
     app.innerHTML = `
@@ -628,6 +680,7 @@
         id: entry.dataset.id,
         title: entry.querySelector('.entry-title').value,
         text: entry.querySelector('.entry-text').value,
+        points: entry.querySelector('.entry-points-text').value,
       }));
       if (!passages.some((p) => core.toSpokenUnits(p.text).length > 0)) {
         const error = document.getElementById('formError');
@@ -707,7 +760,15 @@
             ['retry', 'Keep the same characters hidden (streak restarts)'],
             ['startOver', 'Show the whole passage again (streak restarts)'],
           ])}</label>
-        <label class="field">How strict is “perfect”?
+        <label class="field">How a try is checked
+          ${options('checkMode', [
+            ['story', 'Story points — his own words are fine, scored 1 to 10'],
+            ['exact', 'Word for word — every character must match'],
+          ])}
+          <span class="fine">Story points: what he says is written down in Chinese and checked for the names, places and facts of the passage, in any order and any wording.</span></label>
+        <label class="field">Story points: score needed for a try to count
+          ${options('passMark', [[6, '6 out of 10'], [7, '7 out of 10'], [8, '8 out of 10'], [9, '9 out of 10'], [10, '10 out of 10']])}</label>
+        <label class="field">Word for word: how strict is “perfect”?
           ${options('allowedSlips', [
             [0, 'Every character right'],
             [1, 'Allow 1 slip'],

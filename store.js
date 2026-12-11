@@ -8,7 +8,9 @@ window.ReciteStore = (() => {
     perLevel: 10, // characters removed after each perfect try
     goal: 10, // perfect tries in a row needed to pass off
     onMiss: 'stepBack', // 'stepBack' | 'retry' | 'startOver'
-    allowedSlips: 0, // mistakes still counted as perfect
+    checkMode: 'story', // 'story' = scored on story points; 'exact' = word for word
+    passMark: 8, // story mode: score out of 10 needed for a try to count
+    allowedSlips: 0, // word-for-word mode: mistakes still counted as perfect
     mustListen: true, // hear the passage before each try
     showPinyin: false,
     voiceSpeed: 1, // 0.5 (slow) to 1.25 (fast)
@@ -99,15 +101,26 @@ window.ReciteStore = (() => {
 
   // Save a set from the editor. Paragraphs separated by a blank line inside
   // one box become separate passages.
+  // Story points arrive as typed text (one per line) or as a list.
+  const cleanPoints = (points) =>
+    (Array.isArray(points) ? points : String(points || '').split('\n'))
+      .map((line) => String(line).trim())
+      .filter(Boolean);
+
   const saveSet = ({ id, title, passages }) => {
     const cleaned = [];
     passages.forEach((entry) => {
-      const pieces = entry.text.split(/\n\s*\n/).map((piece) => piece.replace(/\s*\n\s*/g, '').trim());
-      pieces.filter(Boolean).forEach((text, index) => {
+      const pieces = entry.text
+        .split(/\n\s*\n/)
+        .map((piece) => piece.replace(/\s*\n\s*/g, '').trim())
+        .filter(Boolean);
+      pieces.forEach((text, index) => {
         cleaned.push({
           id: index === 0 && entry.id ? entry.id : newId(),
           title: index === 0 ? entry.title.trim() : '',
           text,
+          // Points written for one box cannot be divided between several passages.
+          points: pieces.length === 1 ? cleanPoints(entry.points) : [],
         });
       });
     });
@@ -165,7 +178,7 @@ window.ReciteStore = (() => {
   };
 
   const shareCode = (set) =>
-    toBase64Url(JSON.stringify({ t: set.title, p: set.passages.map((p) => [p.title, p.text]) }));
+    toBase64Url(JSON.stringify({ t: set.title, p: set.passages.map((p) => [p.title, p.text, p.points || []]) }));
 
   const readShareCode = (code) => {
     try {
@@ -173,7 +186,11 @@ window.ReciteStore = (() => {
       if (!Array.isArray(data.p) || data.p.length === 0) return null;
       return {
         title: String(data.t || 'Shared passages'),
-        passages: data.p.map(([title, text]) => ({ title: String(title || ''), text: String(text || '') })),
+        passages: data.p.map(([title, text, points]) => ({
+          title: String(title || ''),
+          text: String(text || ''),
+          points: cleanPoints(Array.isArray(points) ? points : []),
+        })),
       };
     } catch (error) {
       return null;

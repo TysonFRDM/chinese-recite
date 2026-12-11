@@ -164,3 +164,78 @@ test('the text fingerprint changes when the wording changes', () => {
   assert.equal(core.textKey('你好。'), core.textKey(' 你好。 '));
   assert.notEqual(core.textKey('你好。'), core.textKey('你好！'));
 });
+
+// ---- retelling ------------------------------------------------------------
+
+const loadStarters = () => {
+  const window = {};
+  const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '../data.js'), 'utf8');
+  new Function('window', source)(window);
+  return window.STARTER_SETS;
+};
+const STARTERS = loadStarters()[0].passages;
+
+test('reciting a starter passage word for word scores 10', () => {
+  STARTERS.forEach((passage) => {
+    const result = core.scoreRetelling(passage, passage.text);
+    assert.equal(result.score, 10, `${passage.title}: missed ${result.points.filter((p) => !p.hit).map((p) => p.label)}`);
+    assert.equal(result.hitCount, result.total);
+  });
+});
+
+test('every starter story point can be found in its own passage', () => {
+  STARTERS.forEach((passage) => {
+    const marked = core.scoreRetelling(passage, '').marks.filter(Boolean).length;
+    assert.ok(marked > 0);
+    core.pointsFor(passage).forEach((point) => {
+      const alone = core.scoreRetelling({ text: passage.text, points: [point.groups.map((g) => g.join('/')).join('+')] }, passage.text);
+      assert.equal(alone.score, 10, `${passage.title}: "${point.label}" is not in the passage`);
+    });
+  });
+});
+
+test('a retelling in his own words, in a different order, scores full marks', () => {
+  const retold =
+    '李想是一个女生，她1988年生在中国南方的广州。她妈妈是裁缝，会做很漂亮的衣服。她家有缝纫机，李想小时候对它很感兴趣，所以妈妈教她怎么用。';
+  const result = core.scoreRetelling(STARTERS[0], retold);
+  assert.equal(result.score, 10, `missed ${result.points.filter((p) => !p.hit).map((p) => p.label)}`);
+});
+
+test('leaving out or changing facts lowers the score and names what was missed', () => {
+  const retold = '1988年，一个叫李想的女孩出生在中国的北方城市上海。她的妈妈是一个老师。李想对缝纫机很好奇，所以让妈妈教她。';
+  const result = core.scoreRetelling(STARTERS[0], retold);
+  const missed = result.points.filter((p) => !p.hit).map((p) => p.label);
+  assert.ok(result.score < 8, `score was ${result.score}`);
+  ['南方', '广州', '妈妈 裁缝'].forEach((label) => assert.ok(missed.includes(label), `${label} should be missed`));
+  assert.ok(!missed.includes('李想'));
+});
+
+test('names heard as same-sounding characters still count', () => {
+  const heard = STARTERS[0].text.replace(/李想/g, '理想').replace('广州', '光州').replace('裁缝', '才逢');
+  assert.equal(core.scoreRetelling(STARTERS[0], heard).score, 10);
+});
+
+test('saying almost nothing scores 1, never 0', () => {
+  assert.equal(core.scoreRetelling(STARTERS[2], '我不知道').score, 1);
+});
+
+test('marks show where hit and missed points sit in the passage', () => {
+  const passage = { text: '她出生在广州。', points: ['出生', '广州'] };
+  const result = core.scoreRetelling(passage, '她出生在上海');
+  assert.deepEqual(result.marks, [null, 'hit', 'hit', null, 'miss', 'miss', null]);
+  assert.equal(result.score, 5);
+});
+
+test('points are picked automatically for passages without any', () => {
+  const passage = { text: '我今年12岁。我喜欢学中文，周末常常和朋友去公园踢足球。' };
+  const labels = core.pointsFor(passage).map((p) => p.label);
+  ['今年', '12', '喜欢', '中文', '周末', '朋友', '公园', '足球'].forEach((word) => assert.ok(labels.includes(word), `${word} missing from ${labels}`));
+  assert.ok(!labels.includes('常常'));
+  assert.equal(core.scoreRetelling(passage, passage.text).score, 10);
+  assert.equal(core.scoreRetelling(passage, '我今年十二岁，我喜欢中文，周末和朋友去公园踢足球').score, 10);
+  assert.ok(core.scoreRetelling(passage, '我喜欢中文').score <= 3);
+});
+
+test('a year written with a space before 年 is still read as a year', () => {
+  assert.equal(spoken('1988 年'), '一九八八年');
+});

@@ -145,6 +145,8 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .passage .ch.blank.now { background: var(--gold); }
 .passage .m-wrong { color: var(--red); background: var(--red-soft); }
 .passage .m-missing { color: var(--red); text-decoration: underline wavy var(--red); text-underline-offset: 6px; }
+.passage .m-hit { color: #1f6b49; background: var(--green-soft); }
+.passage .m-miss { color: var(--red); background: var(--red-soft); text-decoration: underline wavy var(--red); text-underline-offset: 6px; }
 .passage rt { font-family: var(--ui); font-size: 0.36em; color: var(--soft-ink); letter-spacing: 0; }
 
 .round-info { color: var(--soft-ink); font-size: 14px; margin: 8px 2px 14px; }
@@ -162,6 +164,11 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .result.miss { background: var(--red-soft); border-color: var(--red); }
 .result .big { margin: 10px 0 6px; }
 .fixes { margin: 6px 0 10px; padding-left: 20px; }
+.points { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 12px; padding: 0; }
+.points li { padding: 4px 12px; border-radius: 999px; border: 1.5px solid; font-size: 19px; background: #fff; }
+.points li.hit { border-color: var(--green); color: #1f6b49; }
+.points li.miss { border-color: var(--red); color: var(--red-dark); font-weight: 700; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .fixes b { font-size: 22px; }
 .heard-line span { font-size: 18px; }
 .fine { font-size: 14px; color: var(--soft-ink); }
@@ -202,6 +209,9 @@ textarea { font-family: var(--hanzi); font-size: 22px; line-height: 1.6; resize:
 .entry-head { display: flex; gap: 12px; align-items: center; }
 .entry-head input { margin-top: 0; }
 .entry .preview { margin: 6px 0 0; }
+.entry-points { margin-top: 10px; }
+.entry-points summary { cursor: pointer; color: var(--red-dark); font-weight: 600; padding: 6px 0; }
+.entry-points-text { font-size: 18px; }
 .form-actions { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; margin-top: 18px; }
 .error { color: #9a2a1d; font-weight: 600; }
 

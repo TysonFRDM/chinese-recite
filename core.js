@@ -42,6 +42,13 @@
   };
 
   // How a run of digits is read aloud. Years are read digit by digit.
+  // The next character that is not a space (recognisers sometimes write "1988 年").
+  const nextSolid = (chars, from) => {
+    let k = from;
+    while (k < chars.length && /\s/.test(chars[k])) k += 1;
+    return chars[k];
+  };
+
   const readDigits = (run, nextChar) => {
     const isYear = run.length === 4 && nextChar === '年';
     if (isYear || run.length > 5 || (run.length > 1 && run[0] === '0')) {
@@ -66,7 +73,7 @@
           run += toAsciiDigit(chars[j]);
           j += 1;
         }
-        Array.from(readDigits(run, chars[j])).forEach((sound) => {
+        Array.from(readDigits(run, nextSolid(chars, j))).forEach((sound) => {
           units.push({ sound, start: i, end: j });
         });
         i = j;
@@ -195,6 +202,133 @@
     };
   };
 
+  // --- scoring a retelling -----------------------------------------------
+  //
+  // A retelling does not have to be word for word. It is scored on "story
+  // points": the names, places and facts of the passage. A point is written as
+  // a line of text:
+  //     广州                 said if 广州 is heard
+  //     女孩/女生            said if either word is heard
+  //     妈妈+裁缝            said only if both are heard
+  //     妈妈+鼓励/支持       妈妈, and either 鼓励 or 支持
+
+  const parsePoints = (lines) =>
+    (lines || [])
+      .map((line) =>
+        String(line)
+          .split('+')
+          .map((group) => group.split('/').map((word) => word.trim()).filter(Boolean))
+          .filter((group) => group.length > 0)
+      )
+      .filter((groups) => groups.length > 0)
+      .map((groups) => ({ label: groups.map((group) => group[0]).join(' '), groups }));
+
+  // Words that carry no story content on their own.
+  const FILLER_WORDS = new Set(
+    ('所以 因为 但是 可是 不过 而且 然后 随后 后来 最后 以后 以前 之后 之前 时候 一个 一些 一台 一名 一位 一种 一起 一直 ' +
+      '这个 那个 这些 那些 这样 那样 那台 什么 怎么 为什么 自己 我们 你们 他们 她们 它们 大家 没有 还是 就是 可以 ' +
+      '已经 非常 常常 经常 很多 许多 知道 觉得 认为 因此 也是 还有 或者 如果 虽然 只是 这里 那里 现在 今天').split(' ')
+  );
+
+  const soundsOf = (text) => toSpokenUnits(text).map((unit) => unit.sound);
+
+  // When a passage has no points written for it, pick them automatically:
+  // every content word of two or more characters, and every number.
+  const autoPoints = (text) => {
+    let words = [];
+    if (typeof Intl !== 'undefined' && Intl.Segmenter) {
+      const segmenter = new Intl.Segmenter('zh-Hans', { granularity: 'word' });
+      words = Array.from(segmenter.segment(text))
+        .filter((piece) => piece.isWordLike)
+        .map((piece) => piece.segment);
+    } else {
+      // No word splitter in this browser: fall back to neighbouring pairs of characters.
+      const runs = text.match(/[\u3400-\u9fff\uf900-\ufaff]+|[0-9０-９]+/g) || [];
+      runs.forEach((run) => {
+        if (DIGIT.test(run[0]) || run.length <= 2) words.push(run);
+        else for (let i = 0; i + 1 < run.length; i += 2) words.push(run.slice(i, i + 2));
+      });
+    }
+    const seen = new Set();
+    return words
+      .filter((word) => {
+        const isNumber = DIGIT.test(word[0]);
+        const hanCount = Array.from(word).filter((ch) => HAN.test(ch)).length;
+        if (!isNumber && hanCount < 2) return false;
+        if (FILLER_WORDS.has(word)) return false;
+        const key = soundsOf(word).join('');
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .map((word) => ({ label: word, groups: [[word]] }));
+  };
+
+  // The story points for a passage: the ones written for it, else automatic ones.
+  const pointsFor = (passage) => {
+    const written = parsePoints(passage.points);
+    return written.length > 0 ? written : autoPoints(passage.text);
+  };
+
+  // Where `needle` is heard inside `haystack` (same-sounding characters count).
+  const findSounds = (needle, haystack, exact = false) => {
+    const found = [];
+    for (let i = 0; i + needle.length <= haystack.length; i += 1) {
+      const same = needle.every((sound, k) => (exact ? sound === haystack[i + k] : soundsAlike(sound, haystack[i + k])));
+      if (same) found.push(i);
+    }
+    return found;
+  };
+
+  // Score a retelling from 1 to 10 by how many story points were said.
+  //   points: [{ label, hit }]
+  //   marks:  one entry per character of the passage: 'hit' | 'miss' | null,
+  //           showing where each story point sits in the original
+  const scoreRetelling = (passage, heardText) => {
+    const points = pointsFor(passage);
+    const heard = soundsOf(heardText);
+    const passageUnits = toSpokenUnits(passage.text);
+    const passageSounds = passageUnits.map((unit) => unit.sound);
+    const marks = Array.from(passage.text).map(() => null);
+
+    if (points.length === 0) {
+      // Nothing to pick out (a very short passage): fall back to word-for-word.
+      const exact = grade(passage.text, heardText, 0);
+      return { score: Math.max(1, Math.round(exact.percent / 10)), hitCount: 0, total: 0, points: [], marks };
+    }
+
+    const results = points.map((point) => {
+      const groupHits = point.groups.map((group) => {
+        const said = group.some((word) => {
+          const sounds = soundsOf(word);
+          return sounds.length > 0 && findSounds(sounds, heard).length > 0;
+        });
+        group.forEach((word) => {
+          const sounds = soundsOf(word);
+          if (sounds.length === 0) return;
+          findSounds(sounds, passageSounds, true).forEach((at) => {
+            for (let k = at; k < at + sounds.length; k += 1) {
+              for (let c = passageUnits[k].start; c < passageUnits[k].end; c += 1) {
+                if (marks[c] !== 'miss') marks[c] = said ? 'hit' : 'miss';
+              }
+            }
+          });
+        });
+        return said;
+      });
+      return { label: point.label, hit: groupHits.every(Boolean) };
+    });
+
+    const hitCount = results.filter((point) => point.hit).length;
+    return {
+      score: Math.max(1, Math.round((10 * hitCount) / results.length)),
+      hitCount,
+      total: results.length,
+      points: results,
+      marks,
+    };
+  };
+
   // --- hiding characters -------------------------------------------------
 
   // Positions in the text that can be hidden (characters that are spoken).
@@ -267,7 +401,7 @@
           run += toAsciiDigit(chars[j]);
           j += 1;
         }
-        const reading = Array.from(readDigits(run, chars[j]));
+        const reading = Array.from(readDigits(run, nextSolid(chars, j)));
         reading.forEach((sound, k) => {
           voiceText += sound;
           map.push(Math.min(j - 1, i + Math.floor((k * (j - i)) / reading.length)));
@@ -330,6 +464,10 @@
     numberToChinese,
     soundsAlike,
     grade,
+    parsePoints,
+    autoPoints,
+    pointsFor,
+    scoreRetelling,
     hideablePositions,
     makeHideOrder,
     hiddenSet,
