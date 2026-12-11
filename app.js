@@ -98,7 +98,7 @@
       <main class="home">
         <p class="lede">${
           settings.checkMode === 'story'
-            ? `Pick a passage. Listen, then tell the story back in Chinese — your own words are fine. Each try gets a score out of 10 for the names, places and facts you included, and characters disappear as you improve. Score ${settings.passMark} or higher ${settings.goal} times in a row to pass it off.`
+            ? `Pick a passage. Listen, then tell the story back in Chinese — your own words are fine. Each try gets a score out of 10 for the names, places and facts you included, and the underlined vocabulary words must all be said. Characters disappear as you improve. Score ${settings.passMark} or higher ${settings.goal} times in a row to pass it off.`
             : `Pick a passage. Listen, say it back, and the characters disappear as you learn it. Say it perfectly ${settings.goal} times in a row to pass it off.`
         }</p>
         ${sets.length ? sets.map(setHTML).join('') : '<p class="empty">No passages yet. Add some with “New passages”.</p>'}
@@ -139,6 +139,8 @@
     const spoken = new Set(core.hideablePositions(passage.text));
     const sentences = core.splitSentences(passage.text);
     const pinyin = core.pinyinFor(passage.text);
+    // The vocabulary words he has to use, underlined like on the worksheet.
+    const mustSay = core.mustSayPositions(passage);
 
     let phase = 'ready'; // ready | playing | listening | checking | result
     let heardThisRound = false;
@@ -157,6 +159,7 @@
           if (!spoken.has(i)) return `<span class="pn" data-i="${i}">${esc(ch)}</span>`;
           if (hidden.has(i) && !marks) return `<span class="ch blank" data-i="${i}"></span>`;
           const classes = ['ch'];
+          if (mustSay.has(i)) classes.push('must');
           if (marks && marks[i]) classes.push(`m-${marks[i]}`);
           const withPinyin = settings.showPinyin && HAN.test(ch);
           const body = withPinyin ? `<ruby>${esc(ch)}<rt>${esc(pinyin[i])}</rt></ruby>` : esc(ch);
@@ -216,7 +219,7 @@
       const pointsHTML =
         grade.story && grade.points.length
           ? `<ul class="points" aria-label="Story points">${grade.points
-              .map((point) => `<li class="${point.hit ? 'hit' : 'miss'}" lang="zh-Hans"><span aria-hidden="true">${point.hit ? '✓' : '✗'}</span> ${esc(point.label)}<span class="sr"> ${point.hit ? 'said' : 'missed'}</span></li>`)
+              .map((point) => `<li class="${point.hit ? 'hit' : 'miss'}${point.required ? ' must' : ''}" lang="zh-Hans"><span aria-hidden="true">${point.hit ? '✓' : '✗'}</span> ${esc(point.label)}<span class="sr"> ${point.required ? 'must-say word, ' : ''}${point.hit ? 'said' : 'missed'}</span></li>`)
               .join('')}</ul>`
           : '';
       const heardHTML = heard ? `<p class="fine heard-line">What I heard: <span lang="zh-Hans">${esc(heard)}</span></p>` : '';
@@ -264,6 +267,8 @@
           <p>${
             manual
               ? 'Marked as not yet.'
+              : grade.story && grade.missedMustSay.length
+                ? `You left out ${grade.missedMustSay.length === 1 ? 'a must-say word' : 'must-say words'}: <b lang="zh-Hans">${esc(grade.missedMustSay.join('、'))}</b>. Missing any underlined word keeps the score at ${core.SCORE_WITHOUT_MUST_SAY} or lower.`
               : grade.story
                 ? `You need ${settings.passMark} or higher for a try to count. Add the story points marked ✗.`
                 : `${plural(grade.slips, 'thing')} to fix. You got ${grade.percent}% right.`
@@ -284,12 +289,16 @@
     // The highest level worth sliding to: the one where every character is hidden.
     const topLevel = Math.ceil(spoken.size / settings.perLevel);
 
-    const roundInfoText = (hiddenCount) =>
-      hiddenCount === 0
-        ? 'All the characters are showing.'
-        : hiddenCount >= spoken.size
-          ? 'From memory — every character is hidden.'
-          : `${hiddenCount} of ${spoken.size} characters are hidden.`;
+    const roundInfoText = (hiddenCount) => {
+      const hiddenLine =
+        hiddenCount === 0
+          ? 'All the characters are showing.'
+          : hiddenCount >= spoken.size
+            ? 'From memory — every character is hidden.'
+            : `${hiddenCount} of ${spoken.size} characters are hidden.`;
+      const mustSayLine = settings.checkMode === 'story' && mustSay.size > 0 ? ' Underlined words must be said.' : '';
+      return hiddenLine + mustSayLine;
+    };
 
     const streakHTML = (progress) => {
       const streak = Math.min(progress.streak, settings.goal);
@@ -358,7 +367,7 @@
             phase !== 'result'
               ? roundInfo
               : marks && settings.checkMode === 'story'
-                ? 'Green words are story points you said; red ones were missed. Tap a sentence to hear it again.'
+                ? `Green words are story points you said; red ones were missed.${mustSay.size > 0 ? ' Underlined words must be said.' : ''} Tap a sentence to hear it again.`
                 : 'Tap a sentence to hear it again.'
           }</p>
           ${notice ? `<p class="notice">${esc(notice)}</p>` : ''}
@@ -435,6 +444,7 @@
           story: true,
           passed: retold.score >= settings.passMark,
           score: retold.score,
+          missedMustSay: retold.missedMustSay,
           points: retold.points,
           marks: retold.marks,
           slips: 0,
@@ -641,6 +651,7 @@
           <summary>Story points to listen for (optional)</summary>
           <p class="fine">One per line: a name, place or fact he should mention. Put / between words that mean the same
             (<span lang="zh-Hans">女孩/女生</span>) and + when two things must both be said (<span lang="zh-Hans">妈妈+裁缝</span>).
+            Put ! in front of a vocabulary word he must use (<span lang="zh-Hans">!裁缝</span>): leaving out any of those keeps the score at ${core.SCORE_WITHOUT_MUST_SAY} or lower.
             Leave this empty and the important words are picked out automatically.</p>
           <textarea class="entry-points-text" lang="zh-Hans" rows="5" aria-label="Story points">${esc((entry.points || []).join('\n'))}</textarea>
         </details>
@@ -765,7 +776,7 @@
             ['story', 'Story points — his own words are fine, scored 1 to 10'],
             ['exact', 'Word for word — every character must match'],
           ])}
-          <span class="fine">Story points: what he says is written down in Chinese and checked for the names, places and facts of the passage, in any order and any wording.</span></label>
+          <span class="fine">Story points: what he says is written down in Chinese and checked for the names, places and facts of the passage, in any order and any wording. Underlined vocabulary words must be said: leaving one out keeps the score at ${core.SCORE_WITHOUT_MUST_SAY} or lower.</span></label>
         <label class="field">Story points: score needed for a try to count
           ${options('passMark', [[6, '6 out of 10'], [7, '7 out of 10'], [8, '8 out of 10'], [9, '9 out of 10'], [10, '10 out of 10']])}</label>
         <label class="field">Word for word: how strict is “perfect”?

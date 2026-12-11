@@ -211,17 +211,24 @@
   //     女孩/女生            said if either word is heard
   //     妈妈+裁缝            said only if both are heard
   //     妈妈+鼓励/支持       妈妈, and either 鼓励 or 支持
+  //     !裁缝                a must-say word: leaving it out caps the score
+
+  // The highest score a retelling can get when a must-say word is left out.
+  const SCORE_WITHOUT_MUST_SAY = 2;
 
   const parsePoints = (lines) =>
     (lines || [])
-      .map((line) =>
-        String(line)
+      .map((line) => {
+        const text = String(line).trim();
+        const required = /^[!！]/.test(text);
+        const groups = text
+          .replace(/^[!！]\s*/, '')
           .split('+')
           .map((group) => group.split('/').map((word) => word.trim()).filter(Boolean))
-          .filter((group) => group.length > 0)
-      )
-      .filter((groups) => groups.length > 0)
-      .map((groups) => ({ label: groups.map((group) => group[0]).join(' '), groups }));
+          .filter((group) => group.length > 0);
+        return { label: groups.map((group) => group[0]).join(' '), groups, required };
+      })
+      .filter((point) => point.groups.length > 0);
 
   // Words that carry no story content on their own.
   const FILLER_WORDS = new Set(
@@ -261,7 +268,7 @@
         seen.add(key);
         return true;
       })
-      .map((word) => ({ label: word, groups: [[word]] }));
+      .map((word) => ({ label: word, groups: [[word]], required: false }));
   };
 
   // The story points for a passage: the ones written for it, else automatic ones.
@@ -280,8 +287,33 @@
     return found;
   };
 
+  // Where the must-say words sit in the passage, so they can be underlined.
+  const mustSayPositions = (passage) => {
+    const units = toSpokenUnits(passage.text);
+    const sounds = units.map((unit) => unit.sound);
+    const positions = new Set();
+    pointsFor(passage)
+      .filter((point) => point.required)
+      .forEach((point) => {
+        point.groups.forEach((group) => {
+          group.forEach((word) => {
+            const needle = soundsOf(word);
+            if (needle.length === 0) return;
+            findSounds(needle, sounds, true).forEach((at) => {
+              for (let k = at; k < at + needle.length; k += 1) {
+                for (let c = units[k].start; c < units[k].end; c += 1) positions.add(c);
+              }
+            });
+          });
+        });
+      });
+    return positions;
+  };
+
   // Score a retelling from 1 to 10 by how many story points were said.
-  //   points: [{ label, hit }]
+  // Leaving out any must-say word caps the score at SCORE_WITHOUT_MUST_SAY.
+  //   points: [{ label, hit, required }]
+  //   missedMustSay: labels of the must-say words that were left out
   //   marks:  one entry per character of the passage: 'hit' | 'miss' | null,
   //           showing where each story point sits in the original
   const scoreRetelling = (passage, heardText) => {
@@ -294,7 +326,7 @@
     if (points.length === 0) {
       // Nothing to pick out (a very short passage): fall back to word-for-word.
       const exact = grade(passage.text, heardText, 0);
-      return { score: Math.max(1, Math.round(exact.percent / 10)), hitCount: 0, total: 0, points: [], marks };
+      return { score: Math.max(1, Math.round(exact.percent / 10)), hitCount: 0, total: 0, points: [], missedMustSay: [], marks };
     }
 
     const results = points.map((point) => {
@@ -316,12 +348,15 @@
         });
         return said;
       });
-      return { label: point.label, hit: groupHits.every(Boolean) };
+      return { label: point.label, hit: groupHits.every(Boolean), required: point.required };
     });
 
     const hitCount = results.filter((point) => point.hit).length;
+    const missedMustSay = results.filter((point) => point.required && !point.hit).map((point) => point.label);
+    const byCoverage = Math.max(1, Math.round((10 * hitCount) / results.length));
     return {
-      score: Math.max(1, Math.round((10 * hitCount) / results.length)),
+      score: missedMustSay.length > 0 ? Math.min(byCoverage, SCORE_WITHOUT_MUST_SAY) : byCoverage,
+      missedMustSay,
       hitCount,
       total: results.length,
       points: results,
@@ -468,6 +503,8 @@
     autoPoints,
     pointsFor,
     scoreRetelling,
+    mustSayPositions,
+    SCORE_WITHOUT_MUST_SAY,
     hideablePositions,
     makeHideOrder,
     hiddenSet,

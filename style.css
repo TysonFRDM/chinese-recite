@@ -145,6 +145,9 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .passage .ch.blank.now { background: var(--gold); }
 .passage .m-wrong { color: var(--red); background: var(--red-soft); }
 .passage .m-missing { color: var(--red); text-decoration: underline wavy var(--red); text-underline-offset: 6px; }
+.passage .ch.must { text-decoration: underline 3px var(--ink); text-underline-offset: 7px; }
+.passage .ch.blank.must { border-bottom-color: var(--ink); border-bottom-width: 5px; }
+.passage .m-hit.must { text-decoration: underline 3px #1f6b49; text-underline-offset: 7px; }
 .passage .m-hit { color: #1f6b49; background: var(--green-soft); }
 .passage .m-miss { color: var(--red); background: var(--red-soft); text-decoration: underline wavy var(--red); text-underline-offset: 6px; }
 .passage rt { font-family: var(--ui); font-size: 0.36em; color: var(--soft-ink); letter-spacing: 0; }
@@ -168,6 +171,8 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .points li { padding: 4px 12px; border-radius: 999px; border: 1.5px solid; font-size: 19px; background: #fff; }
 .points li.hit { border-color: var(--green); color: #1f6b49; }
 .points li.miss { border-color: var(--red); color: var(--red-dark); font-weight: 700; }
+.points li.must { text-decoration: underline; text-underline-offset: 4px; border-width: 2.5px; }
+.points li.must.miss { background: var(--red); color: #fff; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .fixes b { font-size: 22px; }
 .heard-line span { font-size: 18px; }

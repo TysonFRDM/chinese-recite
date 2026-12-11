@@ -196,9 +196,51 @@ test('every starter story point can be found in its own passage', () => {
 
 test('a retelling in his own words, in a different order, scores full marks', () => {
   const retold =
-    '李想是一个女生，她1988年生在中国南方的广州。她妈妈是裁缝，会做很漂亮的衣服。她家有缝纫机，李想小时候对它很感兴趣，所以妈妈教她怎么用。';
+    '李想是一个女生，她1988年出生在中国南方的广州。她妈妈是裁缝，会做很漂亮的衣服。她家有缝纫机，李想小时候对它很好奇，所以妈妈教她怎么用。';
   const result = core.scoreRetelling(STARTERS[0], retold);
   assert.equal(result.score, 10, `missed ${result.points.filter((p) => !p.hit).map((p) => p.label)}`);
+  assert.deepEqual(result.missedMustSay, []);
+});
+
+test('the handwritten worksheet words are the must-say words', () => {
+  const mustSay = STARTERS.map((passage) => core.pointsFor(passage).filter((p) => p.required).map((p) => p.label));
+  assert.deepEqual(mustSay, [
+    ['出生', '裁缝', '好奇'],
+    ['布偶', '大学', '设计师'],
+    ['挑战', '嘲笑', '放弃'],
+    ['鼓励', '坚持', '评委', '邀请', '展示'],
+  ]);
+});
+
+test('leaving out one must-say word caps the score at 2, however good the rest is', () => {
+  STARTERS.forEach((passage) => {
+    core.pointsFor(passage).filter((p) => p.required).forEach((point) => {
+      const without = passage.text.split(point.label).join('');
+      const result = core.scoreRetelling(passage, without);
+      assert.ok(result.score <= 2, `${passage.title} without ${point.label} scored ${result.score}`);
+      assert.deepEqual(result.missedMustSay, [point.label]);
+    });
+  });
+});
+
+test('a synonym does not stand in for a must-say word', () => {
+  // 感兴趣 instead of 好奇, 生在 instead of 出生
+  const retold = '李想是一个女生，她1988年生在中国南方的广州。她妈妈是裁缝，会做衣服。她家有缝纫机，李想小时候对它很感兴趣，所以妈妈教她。';
+  const result = core.scoreRetelling(STARTERS[0], retold);
+  assert.equal(result.score, 2);
+  assert.deepEqual(result.missedMustSay, ['出生', '好奇']);
+});
+
+test('must-say words are found in the passage for underlining', () => {
+  const passage = STARTERS[2];
+  const chars = Array.from(passage.text);
+  const underlined = [...core.mustSayPositions(passage)].sort((a, b) => a - b).map((i) => chars[i]).join('');
+  assert.equal(underlined, '挑战嘲笑放弃');
+});
+
+test('a ! marks a must-say point when typed in the editor, including the full-width one', () => {
+  const points = core.parsePoints(['!裁缝', '！好奇', '广州', '! 妈妈+鼓励/支持']);
+  assert.deepEqual(points.map((p) => [p.label, p.required]), [['裁缝', true], ['好奇', true], ['广州', false], ['妈妈 鼓励', true]]);
 });
 
 test('leaving out or changing facts lowers the score and names what was missed', () => {
@@ -206,7 +248,7 @@ test('leaving out or changing facts lowers the score and names what was missed',
   const result = core.scoreRetelling(STARTERS[0], retold);
   const missed = result.points.filter((p) => !p.hit).map((p) => p.label);
   assert.ok(result.score < 8, `score was ${result.score}`);
-  ['南方', '广州', '妈妈 裁缝'].forEach((label) => assert.ok(missed.includes(label), `${label} should be missed`));
+  ['南方', '广州', '裁缝'].forEach((label) => assert.ok(missed.includes(label), `${label} should be missed`));
   assert.ok(!missed.includes('李想'));
 });
 
